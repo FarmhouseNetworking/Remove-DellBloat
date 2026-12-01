@@ -2,7 +2,9 @@
 <#
 .SYNOPSIS
     Removes Dell consumer/support bloatware (SupportAssist, TechHub/Core Services, Digital Delivery,
-    Optimizer, Peripheral Manager, etc.) silently. Safe to push via RMM (runs fine as SYSTEM).
+    Optimizer, Peripheral Manager, Connected Service Delivery, Fusion Service, etc.) and the OEM
+    extras Dell preloads (SmartByte, McAfee Store app, CyberLink apps, Mobile Connect) silently.
+    Safe to push via RMM (runs fine as SYSTEM).
 
 .DESCRIPTION
     Order of operations:
@@ -54,7 +56,12 @@ $Targets = @(
     'My Dell'
     'Dell Partner Promo'
     'Dell Cinema'
+    'Dell Connected Service Delivery'   # incl. SubAgent
+    'Fusion Service'                    # publisher Dell.Inc
+    'SmartByte'                         # Rivet Networks, preloaded by Dell
 )
+# Removed even if they also match $Keep ("SmartByte Drivers and Services" contains "Driver").
+$ForceTargets = @('SmartByte')
 $Keep = @(
     'Dell Command', 'Driver', 'Firmware', 'BIOS', 'Dell Display Manager', 'Waves', 'Realtek',
     'Audio', 'Touchpad', 'Encryption', 'Data Protection', 'Trusted Device', 'Security Management',
@@ -64,6 +71,17 @@ $AppxTargets = @(
     'DellSupportAssistforPCs', 'DellDigitalDelivery', 'DellCustomerConnect', 'DellPowerManager',
     'DellOptimizer', 'PartnerPromo', 'DellUpdate', 'MyDell', 'DellMobileConnect', 'DellPair',
     'DellProductRegistration', 'DellHelpSupport', 'DellCinemaGuide'
+)
+# Non-DellInc Store apps preloaded on Dell images (full package names).
+# Waves MaxxAudio and Dell TypeC Status are deliberately not listed.
+$OtherAppxTargets = @(
+    'ScreenovateTechnologies.DellMobileConnectPlus'
+    'RivetNetworks.SmartByte'
+    '5A894077.McAfeeSecurity'
+    'DB6EA5DB.MediaSuiteEssentialsforDell'
+    'DB6EA5DB.Power2GoforDell'
+    'DB6EA5DB.PowerDirectorforDell'
+    'DB6EA5DB.PowerMediaPlayerforDell'
 )
 if ($RemoveCommandUpdate) {
     $Targets     += 'Dell Command \| Update'
@@ -78,6 +96,8 @@ $LeftoverFolders = @(
     "$env:ProgramFiles\Dell\DellOptimizer"
     "$env:ProgramFiles\Dell\Dell Peripheral Manager"
     "$env:ProgramFiles\Dell\DellPowerManager"
+    "$env:ProgramFiles\Dell\Dell Connected Service Delivery"
+    "$env:ProgramFiles\Dell\Fusion"
     "${env:ProgramFiles(x86)}\Dell Digital Delivery Services"
     "$env:ProgramData\Dell\SARemediation"
     "$env:ProgramData\Dell\TechHub"
@@ -87,7 +107,9 @@ $LeftoverFolders = @(
 
 $TargetRx  = ($Targets | ForEach-Object { if ($_ -match '\\') { $_ } else { [regex]::Escape($_) } }) -join '|'
 $KeepRx    = ($Keep    | ForEach-Object { if ($_ -match '\\') { $_ } else { [regex]::Escape($_) } }) -join '|'
-$AppxRx    = '^DellInc\.(' + ($AppxTargets -join '|') + ')'
+$ForceRx   = ($ForceTargets | ForEach-Object { [regex]::Escape($_) }) -join '|'
+$AppxRx    = '^(DellInc\.(' + ($AppxTargets -join '|') + ')|' +
+             (($OtherAppxTargets | ForEach-Object { [regex]::Escape($_) + '$' }) -join '|') + ')'
 $FolderRx  = ($LeftoverFolders | Where-Object { $_ -notmatch '^\\' } | ForEach-Object { '^' + [regex]::Escape($_) }) -join '|'
 
 # ---------------- Logging ----------------
@@ -97,14 +119,14 @@ Start-Transcript -Path $Transcript -Force | Out-Null
 function Log([string]$m) { Write-Host ("[{0:HH:mm:ss}] {1}" -f (Get-Date), $m) }
 
 function Test-Target([string]$Name) {
-    $Name -and $Name -match $TargetRx -and $Name -notmatch $KeepRx
+    $Name -and (($ForceRx -and $Name -match $ForceRx) -or ($Name -match $TargetRx -and $Name -notmatch $KeepRx))
 }
 
 function Get-DellApps {
     $keys = 'HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall\*',
             'HKLM:\SOFTWARE\WOW6432Node\Microsoft\Windows\CurrentVersion\Uninstall\*'
     Get-ItemProperty $keys -ErrorAction SilentlyContinue |
-        Where-Object { (Test-Target $_.DisplayName) -and ($_.Publisher -match 'Dell' -or $_.DisplayName -match '^Dell|SupportAssist') } |
+        Where-Object { (Test-Target $_.DisplayName) -and ($_.Publisher -match 'Dell|Rivet Networks' -or $_.DisplayName -match '^Dell|SupportAssist') } |
         Sort-Object @{ e = { [int]($_.SystemComponent -eq 1) } }, DisplayName   # visible bundles before hidden MSIs
 }
 
@@ -165,12 +187,13 @@ Log "AppX targeted: $($appx.Count) installed, $($prov.Count) provisioned"
 $appx | ForEach-Object { Log "  $($_.PackageFullName)" }
 
 $services = @(Get-CimInstance Win32_Service | Where-Object {
-    ((Test-Target $_.DisplayName) -or ($FolderRx -and $_.PathName -and ($_.PathName.Trim('"') -match $FolderRx))) -and $_.DisplayName -notmatch $KeepRx })
+    ((Test-Target $_.DisplayName) -or ($FolderRx -and $_.PathName -and ($_.PathName.Trim('"') -match $FolderRx))) -and
+    (($ForceRx -and $_.DisplayName -match $ForceRx) -or $_.DisplayName -notmatch $KeepRx) })
 Log "Services targeted: $($services.Count)"
 $services | ForEach-Object { Log "  $($_.Name) ($($_.DisplayName)) $($_.State)" }
 
 $tasks = @(Get-ScheduledTask -ErrorAction SilentlyContinue | Where-Object {
-    "$($_.TaskPath)$($_.TaskName)" -match 'SupportAssist|TechHub|Digital Delivery|DellOptimizer|Dell Optimizer|Dell Update|Dell Core Services|Peripheral Manager' -and
+    "$($_.TaskPath)$($_.TaskName)" -match 'SupportAssist|TechHub|Digital Delivery|DellOptimizer|Dell Optimizer|Dell Update|Dell Core Services|Peripheral Manager|SmartByte|Connected Service Delivery' -and
     "$($_.TaskPath)$($_.TaskName)" -notmatch $KeepRx })
 Log "Scheduled tasks targeted: $($tasks.Count)"
 $tasks | ForEach-Object { Log "  $($_.TaskPath)$($_.TaskName)" }

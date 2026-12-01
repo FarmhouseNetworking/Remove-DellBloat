@@ -18,7 +18,9 @@ Silently removes Dell support software. It's safe to run as SYSTEM from an RMM t
 
 **Removes:** SupportAssist (and Remediation, OS Recovery Plugin), Dell Core Services / TechHub, Dell Digital Delivery, Dell Optimizer (Core, UI), Power Manager, Peripheral Manager, Customer Connect, Mobile Connect, Dell Pair, consumer Dell Update, Foundation Services, Help & Support, Product Registration, My Dell, and their AppX / provisioned AppX packages, services, and scheduled tasks.
 
-**Keeps by default:** Dell Command suite (Update / Configure / Monitor), drivers, firmware/BIOS, Dell Display Manager, audio (Waves/Realtek), and Dell Encryption / Data Protection / Trusted Device / Security Management. Removing those can break encrypted machines.
+**Also removes the non-Dell extras Dell preloads:** Dell Connected Service Delivery (and SubAgent), Fusion Service, SmartByte (Win32 and Store app), the McAfee Security Store app, Dell Mobile Connect Plus, and the CyberLink "for Dell" Store apps (Media Suite Essentials, Power2Go, PowerDirector, PowerMediaPlayer). SmartByte is removed even though its name contains "Drivers".
+
+**Keeps by default:** Dell Command suite (Update / Configure / Monitor), drivers, firmware/BIOS, Dell Display Manager, audio (Waves MaxxAudio/Realtek), Dell TypeC Status, and Dell Encryption / Data Protection / Trusted Device / Security Management. Removing those can break encrypted machines.
 
 ### What it does, in order
 
