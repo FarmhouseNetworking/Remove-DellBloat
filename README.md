@@ -31,31 +31,50 @@ Silently removes Dell support software. It's safe to run as SYSTEM from an RMM t
    - WiX Burn bundles: `/uninstall /quiet /norestart`
    - InstallShield (e.g. Dell Optimizer): `-silent`
 4. Removes the AppX and provisioned AppX packages.
-5. Optionally deletes leftover folders (`-RemoveLeftovers`).
+5. Deletes leftover folders (in-file setting `RemoveLeftovers`, on by default).
+6. Verifies Win32 apps, AppX, provisioned AppX, services, tasks and folders, and ends with a `RESULT:` line.
 
-### Usage
+### Usage in SuperOps
 
-Preview what it would remove (changes nothing):
+SuperOps can't pass command-line parameters, so the mode comes from one **runtime variable**:
+
+| Runtime variable | Values | Meaning |
+|---|---|---|
+| `DellModeHere` | `PREVIEW` | List everything that would be removed. Changes nothing. |
+| | `REMOVE` | Remove it. |
+
+Declare it in the SuperOps script editor as `DellModeHere`, type Dropdown, values `PREVIEW` / `REMOVE`. Run as System, timeout 30 minutes. If the variable is blank, missing or anything else, the script refuses and does nothing (`RESULT: REFUSED`, exit 2).
+
+Two **in-file settings** sit at the top of the script. Edit the value in quotes:
+
+| Setting | Default | Purpose |
+|---|---|---|
+| `RemoveLeftovers` | `Yes` | Delete leftover program/data folders afterwards |
+| `RemoveCommandUpdate` | `No` | Also remove Dell Command \| Update |
+
+### Running it by hand
+
+From an elevated PowerShell prompt, set the mode through an environment variable:
 
 ```powershell
-powershell -ExecutionPolicy Bypass -File .\Remove-DellBloat.ps1 -ListOnly
+$env:DELLBLOAT_OPERATION = 'PREVIEW'; .\Remove-DellBloat.ps1
 ```
 
-Remove everything listed, including leftover folders:
+`DELLBLOAT_REMOVELEFTOVERS` and `DELLBLOAT_REMOVECOMMANDUPDATE` work the same way when the in-file value is blank.
 
-```powershell
-powershell -ExecutionPolicy Bypass -File .\Remove-DellBloat.ps1 -RemoveLeftovers
-```
+### Result
 
-| Parameter | Purpose |
+The last line is always a `RESULT:` line:
+
+| Result | Meaning |
 |---|---|
-| `-ListOnly` | Show what would be removed and stop |
-| `-RemoveLeftovers` | Delete leftover program/data folders afterwards |
-| `-RemoveCommandUpdate` | Also remove Dell Command \| Update |
-| `-TimeoutSeconds` | Per-uninstaller timeout (default 900) |
-| `-LogDir` | Log location (default `C:\ProgramData\DellCleanup`) |
+| `PREVIEW` | Counts of what `REMOVE` would take out. Nothing changed. |
+| `CLEAN` | Everything targeted is gone. |
+| `CLEAN-REBOOT-REQUIRED` | Gone, but an uninstaller asked for a reboot. |
+| `LEFTOVERS (n)` | Each leftover is listed on a `LEFTOVER:` line. Reboot and run `REMOVE` again (usually locked files in a leftover folder). |
+| `REFUSED` / `ERROR` | Mode not set, or not elevated. Nothing done. |
 
-**Exit codes:** `0` = clean, `3010` = clean but a reboot is required, `1` = something was left behind (the log lists it under `STILL INSTALLED`).
+**Exit codes:** `0` = the script ran (read the `RESULT:` line), `2` = refused or not elevated. Logs go to `C:\ProgramData\DellCleanup`.
 
 After removal, open Dell Command | Update and run a check. If it complains about missing components, reinstall just Command | Update from Dell.
 
